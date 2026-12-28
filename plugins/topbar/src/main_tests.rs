@@ -247,17 +247,18 @@ mod bar_tests {
             ShowWindow(pointed, SW_SHOWMINNOACTIVE);
             SWWND.set(sw);
             SW_MON.set(RECT { left: 0, top: 0, right: 1920, bottom: 1080 });
-            SW.set((vec![pointed, selected], 1));
+            SW.set((vec![thumbs::PreviewCard::Window(pointed), thumbs::PreviewCard::Window(selected)], 1));
             SW_CARDS.set((vec![
                 RECT { left: 10, top: 10, right: 100, bottom: 90 },
                 RECT { left: 110, top: 10, right: 200, bottom: 90 },
             ], Vec::new()));
             ShowWindow(sw, SW_SHOWNOACTIVATE);
-            crate::switcher_hover::reset(sw, None);
+            crate::switcher_hover::reset(None);
 
             let opt = &opt_vals()[Opt::NoAltHover as usize];
             let saved = opt.swap(1, Relaxed);
             let first_card = (50 << 16) | 50;
+            let second_card = (50 << 16) | 150;
             SW_PT.set(Some(cursor()));
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
             assert!(SW_HOVER.get().is_none(), "a card appearing under a still mouse must not pick it");
@@ -269,12 +270,15 @@ mod bar_tests {
             assert!(SW_HOVER.get().is_none());
             opt.store(0, Relaxed);
             SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "entering a card must not pick it at once");
-            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "the hover timer must wait its whole dwell");
-            thread::sleep(std::time::Duration::from_millis(switcher_hover::HOVER_DWELL_MS + 30));
-            SendMessageW(sw, WM_TIMER, switcher_hover::SW_HOVER_TIMER, 0);
-            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card after the 0.2 s dwell");
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "hover picks a card immediately");
+            alt_tab(false, false);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "keyboard step moves selection away");
+            SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "keyboard step suppresses hover on the same card until left");
+            SendMessageW(sw, WM_MOUSEMOVE, 0, second_card);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 1, "leaving to another card selects it immediately");
+            SendMessageW(sw, WM_MOUSEMOVE, 0, first_card);
+            assert_eq!(SW.with_borrow(|(_, i)| *i), 0, "re-entering the first card selects it immediately");
             opt.store(1, Relaxed);
             alt_tab(false, false);
 
@@ -292,7 +296,10 @@ mod bar_tests {
             };
             click_close();
             dispatch_close(pointed);
-            SW.with_borrow(|(wins, i)| assert_eq!((wins.as_slice(), *i), (&[pointed, selected][..], 1)));
+            SW.with_borrow(|(cards, i)| {
+                let wins: Vec<HWND> = cards.iter().filter_map(|c| match *c { thumbs::PreviewCard::Window(w) => Some(w), _ => None }).collect();
+                assert_eq!((wins.as_slice(), *i), (&[pointed, selected][..], 1));
+            });
             assert_ne!(IsIconic(pointed), 0, "requesting close must not restore the other window");
             wndproc(sw, ALT_UP, 2, 0); // Delete still requests close on the selected card.
             dispatch_close(selected);
@@ -311,7 +318,10 @@ mod bar_tests {
                 thread::sleep(std::time::Duration::from_millis(10));
             }
             UnhookWinEvent(hook);
-            SW.with_borrow(|(wins, i)| assert_eq!((wins.as_slice(), *i), (&[selected][..], 0)));
+            SW.with_borrow(|(cards, i)| {
+                let wins: Vec<HWND> = cards.iter().filter_map(|c| match *c { thumbs::PreviewCard::Window(w) => Some(w), _ => None }).collect();
+                assert_eq!((wins.as_slice(), *i), (&[selected][..], 0));
+            });
             assert_ne!(IsWindowVisible(sw), 0);
 
             opt.store(saved, Relaxed);

@@ -7,7 +7,7 @@ use super::thumbbar::TbButton;
 // ---------- previews above an app button ----------
 
 #[derive(Clone)]
-pub(super) enum PreviewCard {
+pub(crate) enum PreviewCard {
     Window(HWND),
     Group {
         members: Vec<(HWND, RECT)>,

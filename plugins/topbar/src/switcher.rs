@@ -3,15 +3,16 @@
 
 use super::*;
 
+mod items;
 mod navigation;
 mod load; // the cards' icons and previews, one at a time
 
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
-    pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
+    pub(super) static SW: RefCell<(Vec<thumbs::PreviewCard>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its cards (z-order) and selection
     static ORIGIN: Cell<HWND> = const { Cell::new(null_mut()) };
     pub(super) static SW_MON: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // the monitor it is shown on
-    pub(super) static SW_CARDS: RefCell<(Vec<RECT>, Vec<Option<thumbs::Thumbnail>>)> = const { RefCell::new((Vec::new(), Vec::new())) }; // card rects, DWM previews
+    pub(super) static SW_CARDS: RefCell<(Vec<RECT>, Vec<Vec<Option<thumbs::Thumbnail>>>)> = const { RefCell::new((Vec::new(), Vec::new())) }; // card rects, DWM previews
     pub(super) static SW_HOVER: Cell<Option<usize>> = const { Cell::new(None) };
     pub(super) static SW_ON_X: Cell<bool> = const { Cell::new(false) };
     pub(super) static SW_CLOSE_PRESS: Cell<Option<HWND>> = const { Cell::new(None) };
@@ -80,7 +81,11 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // windows that made the grid, then move overlays behind normal windows (#549).
         let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
         v = alt_order::switcher_order(&with_topmost, Some(front));
-        SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
+        let snap_on = items::snap_groups_setting();
+        let groups = if snap_on { snap_group::groups_for_windows(&v) } else { Vec::new() };
+        let cards = items::build_preview_cards(&v, &groups, snap_on);
+        let cn = cards.len();
+        SW.set((cards, if cn == 1 { 0 } else if back { cn - 1 } else { 1 }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -115,35 +120,29 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     let mon = SW_MON.get();
     let (scr, sch) = (mon.right - mon.left, mon.bottom - mon.top);
     let pad = sc(thumbs::GAP) + sc(4);
-    let wins = SW.with_borrow(|(v, _)| v.clone());
+    let count = SW.with_borrow(|(v, _)| v.len());
     let k = if opt(Opt::BigAltTab) != 0 { 5 } else { 3 }; // halves: bigger than the hover previews (#190)
-    let (mut rects, tw, th) = thumbs::grid(wins.len(), scr * 9 / 10 - 2 * pad, sch * 8 / 10 - 2 * pad, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
+    let (mut rects, tw, th) = thumbs::grid(count, scr * 9 / 10 - 2 * pad, sch * 8 / 10 - 2 * pad, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
     let (w, h) = (tw + 2 * pad, th + 2 * pad);
-    SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
+    SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister_switcher(sw, ids));
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
+    SW_CARDS.set((rects, (0..count).map(|_| Vec::new()).collect()));
     let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
-    switcher_hover::reset(sw, under);
+    switcher_hover::reset(under);
     load::start(sw);
 }
 
 /// Request a normal close without activating the target. The app may cancel, so wait for its window to go away.
 pub(super) unsafe fn alt_close(index: usize) {
-    let w = SW.with_borrow(|(v, _)| v.get(index).copied());
-    if let Some(w) = w {
-        PostMessageW(w, WM_CLOSE, 0, 0);
+    if let Some(card) = SW.with_borrow(|(v, _)| v.get(index).cloned()) {
+        items::close_card(&card);
     }
 }
 
 pub(super) unsafe fn sw_remove_window(w: HWND) {
-    let empty = SW.with_borrow_mut(|(v, i)| {
-        let index = v.iter().position(|&candidate| candidate == w)?;
-        v.remove(index);
-        *i = (*i - usize::from(index < *i)).min(v.len().saturating_sub(1));
-        Some(v.is_empty())
-    });
+    let empty = SW.with_borrow_mut(|(v, i)| items::remove_window_from_cards(v, i, w));
     if empty == Some(true) {
         SWITCHING.store(false, Relaxed);
         alt_done(true);
@@ -200,25 +199,26 @@ pub(super) unsafe fn toggle_task_grid() {
 pub(super) unsafe fn alt_done(cancel: bool) {
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
-    switcher_hover::reset(sw, None);
+    switcher_hover::reset(None);
     outside_click::unwatch();
     let previous = ORIGIN.take();
-    let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
+    let selected = SW.with_borrow(|(v, i)| v.get(*i).cloned()).filter(|card| match card {
+        thumbs::PreviewCard::Window(w) => IsWindowVisible(*w) != 0,
+        thumbs::PreviewCard::Group { members, .. } => members.iter().any(|&(w, _)| IsWindowVisible(w) != 0),
+    });
     let target = if cancel || selected.is_none() {
-        (GetForegroundWindow() == sw && IsWindowVisible(previous) != 0).then_some(previous)
+        (GetForegroundWindow() == sw && IsWindowVisible(previous) != 0)
+            .then_some(thumbs::PreviewCard::Window(previous))
     } else { selected };
     // Hiding the active popup first gives Windows a chance to reactivate the old app.
-    handoff(target, |w| {
-        if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
-        switch_to_card(w);
-    }, || { ShowWindow(sw, SW_HIDE); });
+    handoff(target, |card| items::activate_card(card, cancel), || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
     SW_HOVER.set(None);
     SW_ON_X.set(false);
     SW_CLOSE_PRESS.set(None);
     load::stop();
     SW_CARDS.with_borrow_mut(|(r, ids)| {
-        thumbs::unregister(sw, ids);
+        thumbs::unregister_switcher(sw, ids);
         r.clear();
     });
     SW.take();
@@ -237,7 +237,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     });
     let close_shown = |k| SW_HOVER.get() == Some(k) || SW.with_borrow(|(_, i)| *i == k);
     match msg {
-        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
+        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint_switcher(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
         WM_ERASEBKGND => return 1,
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
@@ -252,7 +252,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             TrackMouseEvent(&mut tme);
             let hit = at();
             let old_hover = SW_HOVER.replace(hit);
-            // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
+            // Entering a card selects it immediately (switcher_hover.rs).
             switcher_hover::moved(hwnd, hit, opt(Opt::NoAltHover) == 0);
             // the close box turns red under the pointer: repaint when it enters or leaves it, not only on a new card (#862)
             let on_x = hit.is_some_and(close_at);
@@ -264,19 +264,19 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MOUSELEAVE => {
-            switcher_hover::left(hwnd);
+            switcher_hover::left();
             SW_ON_X.set(false);
             if let Some(old) = SW_HOVER.take() { invalidate_sw_cards(hwnd, &[Some(old)]); }
         }
         WM_LBUTTONDOWN => {
             let hit = at().filter(|&k| close_at(k) && close_shown(k));
-            SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).copied())));
+            SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).and_then(items::card_close_id))));
         }
         WM_LBUTTONUP => {
             let pressed = SW_CLOSE_PRESS.take();
             let Some(k) = at() else { return 0 };
             if let Some(w) = pressed {
-                if close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w)) {
+                if close_at(k) && SW.with_borrow(|(v, _)| v.get(k).and_then(items::card_close_id) == Some(w)) {
                     alt_close(k);
                 }
             } else {
@@ -291,7 +291,6 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => alt_tab((wp >> 16) as i16 > 0, false),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
-        WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

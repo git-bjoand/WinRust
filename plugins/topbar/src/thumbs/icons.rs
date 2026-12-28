@@ -1,7 +1,7 @@
 //! Window card icon cache, background icon loader, and DWM thumbnail registration.
 
 use super::*;
-use super::preview_state::PVWND;
+use super::preview_state::{PVWND, PreviewCard};
 
 /// A card's icon: the program's own at card size once `EXE_CARDS` has it, until then (or when the shell has none) `own`.
 pub(super) struct CardIcon {
@@ -12,8 +12,11 @@ pub(super) struct CardIcon {
 type ExeIcon = (String, i32); // exe path, pixels
 
 thread_local! {
-    // Each popup owns copies of its windows' icons until it is relaid out or closed.
+    // Each popup owns copies of its windows' icons until it is relaid out or closed (used by thumbs_tests).
+    #[cfg(test)]
     pub(super) static CARD_ICONS: RefCell<HashMap<usize, Vec<CardIcon>>> = RefCell::new(HashMap::new());
+    // Per-card member icons for mixed (window + snap group) popups such as Alt+Tab.
+    pub(super) static SW_ICONS: RefCell<HashMap<usize, Vec<Vec<CardIcon>>>> = RefCell::new(HashMap::new());
     // Card-size icons by program, kept between popups: asking the shell takes milliseconds per icon, far more on a slow disk.
     pub(super) static EXE_CARDS: RefCell<HashMap<ExeIcon, HICON>> = RefCell::new(HashMap::new());
     static EXE_ASKED: RefCell<HashSet<ExeIcon>> = RefCell::new(HashSet::new()); // with the worker now
@@ -117,9 +120,18 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
 }
 
 /// The icon to draw for card `k` of `host` now, null if there is none. Not the caller's to destroy.
+#[cfg(test)]
 pub(super) fn card_icon(host: HWND, k: usize) -> HICON {
     CARD_ICONS.with_borrow(|all| {
         let Some(c) = all.get(&(host as usize)).and_then(|icons| icons.get(k)) else { return null_mut() };
+        resolve_icon(c)
+    })
+}
+
+/// The icon to draw for member `mi` of switcher card `k` of `host`, null if there is none.
+pub(super) fn switcher_icon(host: HWND, k: usize, mi: usize) -> HICON {
+    SW_ICONS.with_borrow(|all| {
+        let Some(c) = all.get(&(host as usize)).and_then(|cards| cards.get(k)).and_then(|v| v.get(mi)) else { return null_mut() };
         resolve_icon(c)
     })
 }
@@ -143,13 +155,13 @@ pub(super) fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {
 }
 
 /// DWM may draw a live or retained frame over a card. A successful registration alone does not mean a frame exists.
-unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
+unsafe fn register_card_in(host: HWND, w: HWND, area: RECT) -> Option<Thumbnail> {
     let mut affinity = WDA_NONE;
     if GetWindowDisplayAffinity(w, &mut affinity) != 0 && affinity != WDA_NONE { return None; }
     let mut id = 0isize;
     if DwmRegisterThumbnail(host, w, &mut id) != 0 { return None; }
     let mut src = SIZE { cx: 0, cy: 0 };
-    let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(preview_area_with(r, false), src)).flatten();
+    let destination = (DwmQueryThumbnailSourceSize(id, &mut src) >= 0).then(|| fit_thumbnail(area, src)).flatten();
     let Some(destination) = destination else {
         DwmUnregisterThumbnail(id);
         return None;
@@ -169,24 +181,64 @@ unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
     Some(Thumbnail { id, destination })
 }
 
-/// The next card of `host`: its icon and preview, for a popup that fills one card at a time. None when the popup is no
-/// longer `current` once the icon is there: asking a window for it lets other messages in.
-pub(crate) unsafe fn next_card(host: HWND, w: HWND, r: &RECT, current: impl Fn() -> bool) -> Option<Option<Thumbnail>> {
-    let icon = load_card_icon(host, w);
-    if !current() {
-        if !icon.own.is_null() { DestroyIcon(icon.own); }
-        return None;
+/// The next card of the Alt+Tab switcher: its icon(s) and DWM preview(s). None when the popup is no
+/// longer `current` once an icon finishes loading.
+pub(crate) unsafe fn next_switcher_card(host: HWND, card: &PreviewCard, r: &RECT, current: impl Fn() -> bool) -> Option<Vec<Option<Thumbnail>>> {
+    match card {
+        PreviewCard::Window(w) => {
+            let icon = load_card_icon(host, *w);
+            if !current() {
+                if !icon.own.is_null() { DestroyIcon(icon.own); }
+                return None;
+            }
+            SW_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(vec![icon]));
+            Some(vec![register_card_in(host, *w, preview_area_with(r, false))])
+        }
+        PreviewCard::Group { members, work, .. } => {
+            let mut m_icons: Vec<CardIcon> = Vec::with_capacity(members.len());
+            let mut m_thumbs: Vec<Option<Thumbnail>> = Vec::with_capacity(members.len());
+            let canvas = super::preview_state::group_canvas(r, *work);
+            let gap = sc(1).max(1);
+            for &(mw, mr) in members {
+                let icon = load_card_icon(host, mw);
+                if !current() {
+                    if !icon.own.is_null() { DestroyIcon(icon.own); }
+                    for c in m_icons { if !c.own.is_null() { DestroyIcon(c.own); } }
+                    for thumb in m_thumbs.into_iter().flatten() { DwmUnregisterThumbnail(thumb.id); }
+                    return None;
+                }
+                m_icons.push(icon);
+                let thumb = canvas
+                    .and_then(|cv| super::preview_state::group_pane_rect(cv, *work, mr, gap))
+                    .and_then(|slot| register_card_in(host, mw, slot));
+                m_thumbs.push(thumb);
+            }
+            SW_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(m_icons));
+            Some(m_thumbs)
+        }
     }
-    CARD_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(icon));
-    Some(register_card(host, w, r))
 }
 
-pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
+#[cfg(test)]
+pub(super) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {
     if let Some(icons) = CARD_ICONS.with_borrow_mut(|all| all.remove(&(host as usize))) {
         for c in icons { if !c.own.is_null() { DestroyIcon(c.own); } }
     }
     ids.drain(..).flatten().for_each(|thumb| {
         DwmUnregisterThumbnail(thumb.id);
     });
+}
+
+pub(crate) unsafe fn unregister_switcher(host: HWND, ids: &mut Vec<Vec<Option<Thumbnail>>>) {
+    if let Some(cards) = SW_ICONS.with_borrow_mut(|all| all.remove(&(host as usize))) {
+        for group in cards {
+            for c in group { if !c.own.is_null() { DestroyIcon(c.own); } }
+        }
+    }
+    for group in ids.drain(..) {
+        for thumb in group.into_iter().flatten() {
+            DwmUnregisterThumbnail(thumb.id);
+        }
+    }
 }
 
