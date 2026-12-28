@@ -205,6 +205,11 @@ unsafe fn act(a: Act) {
                 crate::shared::spawn(i18n::desktop::toggle);
             }
         }
+        Act::RestoreDesktop => {
+            if !shell_surface_in_front() && i18n::desktop::has_hidden() {
+                crate::shared::spawn(i18n::desktop::restore_hidden);
+            }
+        }
         // the same messages the keyboard hook posts for Alt+Tab, its arrows and the Alt release
         Act::Switch { back } => {
             if !SWITCHING.load(Relaxed) {
@@ -213,9 +218,9 @@ unsafe fn act(a: Act) {
                 PostMessageW(bar, ALT_TAB, back as usize, 0);
             }
         }
-        Act::Step { back } => {
+        Act::Step { back, by_row } => {
             if swipe_switching() {
-                PostMessageW(bar, ALT_TAB, back as usize, 0);
+                PostMessageW(bar, ALT_TAB, back as usize, by_row as isize);
             }
         }
         Act::Commit | Act::Cancel => {

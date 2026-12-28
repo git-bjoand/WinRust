@@ -53,10 +53,41 @@ pub fn toggle_report() -> (usize, usize) {
     press(&HIDDEN, |st| all_press(st, &mut Live), toggle)
 }
 
+/// True when `toggle` currently holds minimized windows that a swipe-up can bring back.
+pub fn has_hidden() -> bool {
+    HIDDEN.lock().unwrap().last.as_ref().is_some_and(|s| !s.hidden.is_empty())
+}
+
+/// Brings back windows minimized by `toggle` if they are still untouched; never minimizes open windows.
+pub fn restore_hidden() {
+    thread::spawn(|| {
+        press(&HIDDEN, |st| (0, restore_only(st, &mut Live)), || {});
+    });
+}
+
+fn is_untouched(st: &Shown, d: &mut impl Desk, open: &[isize]) -> bool {
+    !st.hidden.is_empty() && st.hidden.iter().all(|&h| !d.exists(h) || d.iconic(h)) && open.iter().all(|h| st.stayed.contains(h))
+}
+
+fn restore_only(st: &mut Shown, d: &mut impl Desk) -> usize {
+    let open = d.open();
+    if !is_untouched(st, d, &open) {
+        return 0;
+    }
+    for &h in st.hidden.iter().rev() {
+        if d.exists(h) {
+            d.restore(h);
+        }
+    }
+    settle(d, &st.hidden, false);
+    let n = st.hidden.len();
+    *st = Shown::default();
+    n
+}
+
 fn all_press(st: &mut Shown, d: &mut impl Desk) -> (usize, usize) {
     let open = d.open();
-    let untouched = !st.hidden.is_empty() && st.hidden.iter().all(|&h| !d.exists(h) || d.iconic(h)) && open.iter().all(|h| st.stayed.contains(h));
-    if untouched || open.is_empty() {
+    if is_untouched(st, d, &open) || open.is_empty() {
         for &h in st.hidden.iter().rev() {
             if d.exists(h) {
                 d.restore(h);
@@ -300,7 +331,7 @@ fn is_desktop_class(c: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Desk, Duration, Instant, Mutex, Place, Shown, Toggle, all_press, press, primary_press};
+    use super::{Desk, Duration, Instant, Mutex, Place, Shown, Toggle, all_press, press, primary_press, restore_only};
 
     #[test]
     fn desktop_classes() {
@@ -745,5 +776,21 @@ mod tests {
         }
         assert_eq!(primary_press(&mut st, &mut d), (2, 0)); // what is on screen now decides: minimize
         assert_eq!(d.take_log(), [('m', 1), ('m', 2)]);
+    }
+
+    #[test]
+    fn restore_only_restores_hidden_and_never_minimizes() {
+        let mut st = Shown::default();
+        let mut d = Fake::new(vec![w(1, true), w(2, true)]);
+        assert_eq!(restore_only(&mut st, &mut d), 0);
+        assert!(d.log.is_empty());
+
+        assert_eq!(all_press(&mut st, &mut d), (2, 0));
+        d.take_log();
+        assert_eq!(restore_only(&mut st, &mut d), 2);
+        assert_eq!(d.take_log(), [('r', 2), ('r', 1)]);
+        assert!(st.hidden.is_empty());
+        assert_eq!(restore_only(&mut st, &mut d), 0);
+        assert!(d.log.is_empty());
     }
 }
