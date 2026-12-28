@@ -545,6 +545,16 @@ mod tests {
     }
 
     #[test]
+    fn island_close_delay_is_next_to_open_delay_and_defaults_to_220_ms() {
+        let (labels, selected) = sections::choices(116);
+        assert_eq!(labels, ["220 ms", "100 ms", "500 ms", "1 s", "2 s"]);
+        assert_eq!(selected, Some(0));
+        let rows = sections::rows_for(cards::TopbarView::Island);
+        let at = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(4)))).unwrap();
+        assert!(matches!(rows.get(at + 1), Some(Row::Cycle(_, _, Op::BarOpt(116)))));
+    }
+
+    #[test]
     fn bar_monitor_follows_the_main_one_until_a_display_is_picked() {
         let devices = [r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
         let index = |stored| editors::bar_monitor_index(stored, &devices);

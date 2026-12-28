@@ -60,7 +60,8 @@ fn speed() -> f32 {
 fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
-const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
+pub(super) const GRACE_MS: u64 = 220; // default grace after the pointer leaves an open island
+fn close_delay_ms(index: u32) -> u64 { [GRACE_MS, 100, 500, 1000, 2000][index.min(4) as usize] }
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -297,6 +298,14 @@ mod tests {
             assert!(stays_open(over, IDLE_MS, true)); // a click keeps it longer
             assert!(!stays_open(over, PIN_MS, true)); // but not for good
         }
+    }
+
+    #[test]
+    fn close_delay_preserves_default_and_clamps_saved_index() {
+        assert_eq!(close_delay_ms(0), GRACE_MS);
+        assert_eq!(close_delay_ms(1), 100);
+        assert_eq!(close_delay_ms(4), 2000);
+        assert_eq!(close_delay_ms(99), 2000);
     }
 
     #[test]

@@ -155,6 +155,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
             t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
+        116 => (vec!["220 ms", "100 ms", "500 ms", "1 s", "2 s"].into_iter().map(Into::into).collect(), Some(read_opt("topbar-island-close-delay.txt").min(4) as usize)),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -197,6 +198,7 @@ pub(super) fn choose(id: u8, i: usize) {
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
+        116 => write_opt("topbar-island-close-delay.txt", i.min(4) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
@@ -228,6 +230,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 Row::Header(t!("Поведение", "Behavior", ar: "السلوك", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка", fr: "Comportement", de: "Verhalten", tr: "Davranış", pl: "Zachowanie").into()),
                 ch::<3>(t!("Скорость анимации", "Animation speed", ar: "سرعة الرسوم المتحركة", ja: "アニメーションの速度", pt: "Velocidade da animação", zh: "动画速度", cs: "Rychlost animace", es: "Velocidad de la animación", de: "Animationsgeschwindigkeit", fr: "Vitesse d’animation", tr: "Animasyon hızı", tw: "動畫速度", ko: "애니메이션 속도", uk: "Швидкість анімації", pl: "Szybkość animacji")),
                 ch::<4>(t!("Задержка при наведении", "Hover delay to open", ar: "تأخير الفتح عند التمرير", ja: "開くまでの待ち時間", pt: "Atraso ao passar o mouse", zh: "悬停展开延迟", es: "Retraso al pasar el ratón", tw: "懸停展開延遲", uk: "Затримка під час наведення", fr: "Délai de survol avant l’ouverture", de: "Verzögerung beim Öffnen durch Zeigen", tr: "Üzerine gelince açılma gecikmesi", pl: "Opóźnienie otwarcia po najechaniu")),
+                ch::<116>(t!("Задержка закрытия", "Close delay", ar: "مهلة الإغلاق", ja: "閉じるまでの待ち時間", pt: "Atraso ao fechar", zh: "关闭延迟", es: "Retraso al cerrar", de: "Verzögerung beim Schließen", fr: "Délai avant fermeture", tr: "Kapanma gecikmesi", tw: "關閉延遲", uk: "Затримка закриття", pl: "Opóźnienie zamknięcia")),
                 sw::<3>(t!("Показывать над полноэкранными приложениями", "Show over full-screen apps", ar: "الإظهار فوق التطبيقات بملء الشاشة", ja: "全画面アプリの上にも表示", pt: "Mostrar sobre apps em tela cheia", zh: "在全屏应用上显示", es: "Mostrar sobre apps a pantalla completa", tw: "在全螢幕應用程式上顯示", uk: "Показувати над повноекранними програмами", fr: "Afficher par-dessus les applications en plein écran", de: "Über Vollbild-Apps anzeigen", tr: "Tam ekran uygulamaların üstünde göster", pl: "Pokazuj nad aplikacjami pełnoekranowymi")),
             ]);
             v

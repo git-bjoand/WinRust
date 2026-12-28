@@ -135,7 +135,7 @@ pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
 /// since it left; `pinned`: a click asked to keep it. Nothing keeps it open for good.
 pub(super) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
-    quiet < if pinned { PIN_MS } else if over { IDLE_MS } else { GRACE_MS }
+    quiet < if pinned { PIN_MS } else if over { IDLE_MS } else { super::close_delay_ms(crate::opt(Opt::IslandCloseDelay)) }
 }
 
 /// Another window came to the front while the island was open (a click, Alt+Tab, a taskbar button). Hover and a
