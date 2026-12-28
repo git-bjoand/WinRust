@@ -580,4 +580,26 @@ mod tests {
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
     }
+
+    #[test]
+    fn island_anim_option_defaults_to_smooth_and_resets() {
+        assert_eq!(sections::island_anim_index(0), 0);
+        assert_eq!(sections::island_anim_index(1), 1);
+        assert_eq!(sections::island_anim_index(99), 0);
+        let (labels, _) = choices(34);
+        assert_eq!(labels, ["Плавная", "Пружинящая"]);
+        let island_rows = sections::rows_for(cards::TopbarView::Island);
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(34)))));
+        assert!(include_str!("editors.rs").contains("\"topbar-island-anim.txt\""));
+        let dir = std::env::temp_dir().join(format!("wr_island_anim_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(sections::island_anim_index(read_opt_in(&dir, "topbar-island-anim.txt").unwrap_or(0)), 0);
+        write_opt_in(&dir, "topbar-island-anim.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-island-anim.txt"), Some(1));
+        assert_eq!(sections::island_anim_index(read_opt_in(&dir, "topbar-island-anim.txt").unwrap_or(0)), 1);
+        write_opt_in(&dir, "topbar-island-anim.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-island-anim.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -61,6 +61,19 @@ pub(crate) unsafe fn preview_size(value: u32) {
     update();
 }
 
+pub(crate) fn anim_label(style: u32) -> &'static str {
+    if style == 1 {
+        t!("Пружинящая", "Bounce", ar: "ارتداد", ja: "バウンス", pt: "Quique", zh: "回弹", cs: "Pružná", es: "Rebote", de: "Federnd", fr: "Rebond", tr: "Zıplama", tw: "彈跳", ko: "바운스", uk: "Пружна", pl: "Sprężysta")
+    } else {
+        t!("Плавная", "Smooth", ar: "سلس", ja: "スムーズ", pt: "Suave", zh: "平滑", cs: "Plynulá", es: "Suave", de: "Sanft", fr: "Fluide", tr: "Yumuşak", tw: "平順", ko: "부드럽게", uk: "Плавна", pl: "Płynna")
+    }
+}
+
+pub(crate) unsafe fn preview_anim(value: u32) {
+    ST.with_borrow_mut(|s| s.flash(G_BELL, anim_label(value).to_string(), -1, 1400));
+    update();
+}
+
 pub(super) fn alert_dims(zoom: f32, notched: bool) -> (f32, f32) {
     (HUD.0 * zoom, (HUD.1 + if notched { NOTCH_EXTRA } else { 0.0 }) * zoom)
 }
@@ -183,18 +196,30 @@ pub(super) fn dims(s: Size, wide: bool, has_media: bool) -> (f32, f32) {
     (w, h + if notch() && !matches!(s, Size::Hidden | Size::Nub) { NOTCH_EXTRA } else { 0.0 })
 }
 
-/// One step of a critically-damped-ish spring toward `to` (Apple's island overshoots a touch: so does this).
-pub(super) fn spring(mut x: f32, mut v: f32, to: f32, dt: f32) -> (f32, f32) {
-    const K: f32 = 700.0; // stiffness: open / close in about a quarter second
-    const D: f32 = 48.0; // damping: a hint of overshoot
+/// Spring constants `(stiffness, damping)` for `Opt::IslandAnim`: `0` Smooth (no overshoot), `1` Bounce (single overshoot).
+pub(super) fn anim_spring(style: u32) -> (f32, f32) {
+    match style {
+        1 => (780.0, 36.0),
+        _ => (520.0, 46.0),
+    }
+}
+
+/// One step of a spring toward `to` using the selected `Opt::IslandAnim` preset.
+pub(super) fn spring_for(mut x: f32, mut v: f32, to: f32, dt: f32, style: u32) -> (f32, f32) {
+    let (k, d) = anim_spring(style);
     // small fixed sub-steps: a late frame (50 ms) must not make the spring blow up
     let n = (dt / 0.004).ceil().max(1.0) as u32;
     let h = dt / n as f32;
     for _ in 0..n {
-        v += (K * (to - x) - D * v) * h;
+        v += (k * (to - x) - d * v) * h;
         x += v * h;
     }
     (x, v)
+}
+
+#[cfg(test)]
+pub(super) fn spring(x: f32, v: f32, to: f32, dt: f32) -> (f32, f32) {
+    spring_for(x, v, to, dt, crate::opt(Opt::IslandAnim))
 }
 
 /// The window's top-left y in screen px: under a bar at the top, else at the screen edge (a notch touches it).

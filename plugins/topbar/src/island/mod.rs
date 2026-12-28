@@ -34,7 +34,7 @@ use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 pub(crate) use gfx::gp_rounded;
 use layout::*;
-pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
+pub(crate) use layout::{alerting, alerts_enabled, anim_label, hud_on, preview_anim, preview_size, SIZES};
 use layout::hit;
 use surface::*;
 use tick::*;
@@ -322,6 +322,36 @@ mod tests {
         }
         assert!((x - 100.0).abs() < 0.5, "x = {x}");
         assert!(peak < 110.0, "overshoots too much: {peak}");
+    }
+
+    #[test]
+    fn smooth_spring_has_no_overshoot_and_bounce_overshoots_once() {
+        let (mut x, mut v) = (0.0f32, 0.0f32);
+        let mut peak = 0.0f32;
+        for _ in 0..120 {
+            (x, v) = spring_for(x, v, 100.0, 1.0 / 60.0, 0);
+            assert!(x <= 100.0 + 1e-4, "smooth overshot: {x}");
+            peak = peak.max(x);
+        }
+        assert!((x - 100.0).abs() < 0.5, "smooth did not settle: {x}");
+        assert!(peak <= 100.0 + 1e-4);
+
+        let (mut x, mut v) = (0.0f32, 0.0f32);
+        let mut peak = 0.0f32;
+        let mut above = false;
+        let mut crossings = 0u32;
+        for _ in 0..120 {
+            (x, v) = spring_for(x, v, 100.0, 1.0 / 60.0, 1);
+            peak = peak.max(x);
+            let now_above = x > 100.05;
+            if now_above && !above {
+                crossings += 1;
+            }
+            above = now_above;
+        }
+        assert!((x - 100.0).abs() < 0.5, "bounce did not settle: {x}");
+        assert!(peak > 103.0 && peak < 112.0, "bounce peak out of bounds: {peak}");
+        assert_eq!(crossings, 1, "bounce should overshoot once, got {crossings}");
     }
 
     #[test]

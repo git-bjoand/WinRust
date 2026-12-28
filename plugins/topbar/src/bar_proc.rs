@@ -292,7 +292,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::AppIconPx) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
-    if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
+    match hint { 1 => island::preview_size(next[Opt::IslandAlertSize as usize]), 2 => island::preview_anim(next[Opt::IslandAnim as usize]), _ => island::update() }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();

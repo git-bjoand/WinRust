@@ -128,8 +128,9 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         };
         let hot_target = if s.hot.is_some() { 1.0 } else { 0.0 };
         if animate {
-            (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
-            (s.h, s.vh) = spring(s.h, s.vh, th, dt);
+            let anim = crate::opt(Opt::IslandAnim);
+            (s.w, s.vw) = spring_for(s.w, s.vw, tw, dt, anim);
+            (s.h, s.vh) = spring_for(s.h, s.vh, th, dt, anim);
             s.alpha += (ta - s.alpha) * (1.0 - 0.7f32.powf(dt / speed() / 0.016)); // 0.3 per 16 ms, at any frame rate
             if (s.alpha - ta).abs() < 0.01 {
                 s.alpha = ta;

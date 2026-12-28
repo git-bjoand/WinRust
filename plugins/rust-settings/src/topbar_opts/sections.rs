@@ -36,6 +36,10 @@ pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, _ => 0 }
 }
 
+pub(super) fn island_anim_index(raw: u32) -> usize {
+    usize::from(raw == 1)
+}
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || t!("Системный", "System default", ar: "افتراضي النظام", tw: "系統預設", zh: "系统默认", ja: "システム既定", es: "Predeterminado del sistema", pt: "Padrão do sistema", uk: "Системний", fr: "Système", de: "Systemstandard", tr: "Sistem", pl: "Domyślny systemowy").into();
@@ -155,6 +159,10 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             t!("Справа", "Right", ar: "يمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Справа").into(),
             t!("Слева", "Left", ar: "يسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Зліва").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
+        34 => (vec![
+            t!("Плавная", "Smooth", ar: "سلس", ja: "スムーズ", pt: "Suave", zh: "平滑", cs: "Plynulá", es: "Suave", de: "Sanft", fr: "Fluide", tr: "Yumuşak", tw: "平順", ko: "부드럽게", uk: "Плавна", pl: "Płynna").into(),
+            t!("Пружинящая", "Bounce", ar: "ارتداد", ja: "バウンス", pt: "Quique", zh: "回弹", cs: "Pružná", es: "Rebote", de: "Federnd", fr: "Rebond", tr: "Zıplama", tw: "彈跳", ko: "바운스", uk: "Пружна", pl: "Sprężysta").into(),
+        ], Some(island_anim_index(read_opt("topbar-island-anim.txt")))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -197,6 +205,7 @@ pub(super) fn choose(id: u8, i: usize) {
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
         30 => write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0),
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
+        34 => write_opt("topbar-island-anim.txt", i.min(1) as u32, 2),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
@@ -227,6 +236,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 sw::<2>(t!("Показывать процессор, память и сеть", "Show CPU, memory and network", ar: "إظهار CPU والذاكرة والشبكة", ja: "CPU・メモリ・ネットワークを表示", pt: "Mostrar CPU, memória e rede", zh: "显示 CPU、内存和网络", es: "Mostrar CPU, memoria y red", tw: "顯示 CPU、記憶體和網路", uk: "Показувати процесор, пам'ять і мережу", fr: "Afficher le processeur, la mémoire et le réseau", de: "CPU, Arbeitsspeicher und Netzwerk anzeigen", tr: "CPU, bellek ve ağı göster", pl: "Pokazuj procesor, pamięć i sieć")),
                 Row::Header(t!("Поведение", "Behavior", ar: "السلوك", zh: "行为", tw: "行為", es: "Comportamiento", ja: "動作", pt: "Comportamento", uk: "Поведінка", fr: "Comportement", de: "Verhalten", tr: "Davranış", pl: "Zachowanie").into()),
                 ch::<3>(t!("Скорость анимации", "Animation speed", ar: "سرعة الرسوم المتحركة", ja: "アニメーションの速度", pt: "Velocidade da animação", zh: "动画速度", cs: "Rychlost animace", es: "Velocidad de la animación", de: "Animationsgeschwindigkeit", fr: "Vitesse d’animation", tr: "Animasyon hızı", tw: "動畫速度", ko: "애니메이션 속도", uk: "Швидкість анімації", pl: "Szybkość animacji")),
+                ch::<34>(t!("Стиль анимации", "Animation style", ar: "نمط الرسوم المتحركة", ja: "アニメーションのスタイル", pt: "Estilo da animação", zh: "动画风格", cs: "Styl animace", es: "Estilo de animación", de: "Animationsstil", fr: "Style d’animation", tr: "Animasyon stili", tw: "動畫風格", ko: "애니메이션 스타일", uk: "Стиль анімації", pl: "Styl animacji")),
                 ch::<4>(t!("Задержка при наведении", "Hover delay to open", ar: "تأخير الفتح عند التمرير", ja: "開くまでの待ち時間", pt: "Atraso ao passar o mouse", zh: "悬停展开延迟", es: "Retraso al pasar el ratón", tw: "懸停展開延遲", uk: "Затримка під час наведення", fr: "Délai de survol avant l’ouverture", de: "Verzögerung beim Öffnen durch Zeigen", tr: "Üzerine gelince açılma gecikmesi", pl: "Opóźnienie otwarcia po najechaniu")),
                 sw::<3>(t!("Показывать над полноэкранными приложениями", "Show over full-screen apps", ar: "الإظهار فوق التطبيقات بملء الشاشة", ja: "全画面アプリの上にも表示", pt: "Mostrar sobre apps em tela cheia", zh: "在全屏应用上显示", es: "Mostrar sobre apps a pantalla completa", tw: "在全螢幕應用程式上顯示", uk: "Показувати над повноекранними програмами", fr: "Afficher par-dessus les applications en plein écran", de: "Über Vollbild-Apps anzeigen", tr: "Tam ekran uygulamaların üstünde göster", pl: "Pokazuj nad aplikacjami pełnoekranowymi")),
             ]);
