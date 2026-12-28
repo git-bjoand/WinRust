@@ -237,7 +237,6 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             preview_pair(&mut v, 2);
             v.push(Row::Header(t!("Размер и отступы", "Size & spacing", ar: "الحجم والتباعد", zh: "大小与间距", tw: "大小與間距", es: "Tamaño y espaciado", ja: "サイズと間隔", pt: "Tamanho e espaçamento", uk: "Розмір і відступи", fr: "Taille et espacement", de: "Größe und Abstand", tr: "Boyut ve aralık", pl: "Rozmiar i odstępy").into()));
             if st::autohide() {
-                v.push(ch::<5>(t!("Задержка автоскрытия", "Auto-hide delay", ar: "تأخير الإخفاء التلقائي", ja: "自動非表示の遅延", pt: "Atraso para ocultar", zh: "自动隐藏延迟", es: "Retraso al ocultar", tw: "自動隱藏延遲", uk: "Затримка автоприховування", fr: "Délai avant le masquage", de: "Verzögerung beim Ausblenden", tr: "Otomatik gizleme gecikmesi", pl: "Opóźnienie autoukrywania")));
                 v.push(ch::<29>(t!("Анимация выдвижения", "Slide animation", ja: "スライドアニメーション", pt: "Animação de deslize", zh: "滑动动画", cs: "Animace vysunutí", es: "Animación de deslizamiento", de: "Gleit-Animation", fr: "Animation de glissement", tr: "Kayma animasyonu", tw: "滑動動畫", ko: "슬라이드 애니메이션", uk: "Анімація висунення", pl: "Animacja wysuwania")));
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
