@@ -23,6 +23,7 @@ use windows_sys::Win32::System::{
 const LVM_GETITEMCOUNT: u32 = 0x1004;
 const LVM_SETITEMPOSITION: u32 = 0x100F;
 const LVM_GETITEMPOSITION: u32 = 0x1010;
+const LVM_REDRAWITEMS: u32 = 0x1015;
 const LVM_SETWORKAREAS: u32 = 0x1041;
 const SEND_TIMEOUT_MS: u32 = 100;
 const SHUTDOWN_WAIT: Duration = Duration::from_millis(300);
@@ -178,6 +179,14 @@ unsafe fn send_timeout(lv: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<usi
     (SendMessageTimeoutW(lv, msg, wp, lp, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, SEND_TIMEOUT_MS, &mut res) != 0).then_some(res)
 }
 
+fn redraw_range(count: i32) -> Option<(usize, isize)> { (count > 0).then_some((0, (count - 1) as isize)) }
+
+unsafe fn redraw_list(lv: HWND, count: i32) {
+    if let Some((first, last)) = redraw_range(count) { send_timeout(lv, LVM_REDRAWITEMS, first, last); }
+    // Async invalidation: never block the worker on a synchronous WM_PAINT into a busy Explorer.
+    RedrawWindow(lv, null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+}
+
 unsafe fn sync_with_mem(lv: HWND, h: HANDLE, mem: *mut core::ffi::c_void, want: RECT) -> SyncOutcome {
     let Some(count) = send_timeout(lv, LVM_GETITEMCOUNT, 0, 0) else { return SyncOutcome::Failed(false); };
     let count = count as i32;
@@ -198,12 +207,14 @@ unsafe fn sync_with_mem(lv: HWND, h: HANDLE, mem: *mut core::ffi::c_void, want: 
     // an empty list gets the work area too: the first icon created later then lands inside it
     if send_timeout(lv, LVM_SETWORKAREAS, 1, rc_buf as isize).is_none() { return SyncOutcome::Failed(false); }
     // the list has re-laid its icons: put the ones that were already inside the work area back where they were
+    let mut restore_failed = false;
     for (i, &(x, y)) in before.iter().enumerate() {
         if x == i32::MIN || x < want.left || y < want.top || x >= want.right || y >= want.bottom { continue; }
         let lp = ((x as u32 & 0xffff) | ((y as u32 & 0xffff) << 16)) as isize;
-        if send_timeout(lv, LVM_SETITEMPOSITION, i, lp).is_none() { return SyncOutcome::Failed(true); }
+        if send_timeout(lv, LVM_SETITEMPOSITION, i, lp).is_none() { restore_failed = true; break; }
     }
-    SyncOutcome::Applied
+    redraw_list(lv, count);
+    if restore_failed { SyncOutcome::Failed(true) } else { SyncOutcome::Applied }
 }
 
 unsafe fn sync_list(lv: HWND, want: RECT) -> SyncOutcome {
@@ -412,5 +423,13 @@ mod tests {
         assert_eq!(s.enqueue(top), Some(top));
         s.spawn_failed();
         assert_eq!(s.enqueue(top), Some(top));
+    }
+
+    #[test]
+    fn redraw_range_covers_existing_items_only() {
+        assert_eq!(redraw_range(-1), None);
+        assert_eq!(redraw_range(0), None);
+        assert_eq!(redraw_range(1), Some((0, 0)));
+        assert_eq!(redraw_range(25), Some((0, 24)));
     }
 }
